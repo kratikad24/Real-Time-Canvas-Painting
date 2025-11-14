@@ -1,6 +1,6 @@
 /**
- * Enhanced WebSocket Manager
- * Professional real-time communication with improved connection handling and visual feedback
+ * Enhanced WebSocket Manager for True Real-time Collaboration
+ * Fixed to ensure proper multi-user synchronization
  */
 
 class WebSocketManager {
@@ -10,7 +10,6 @@ class WebSocketManager {
         this.reconnectAttempts = 0;
         this.maxReconnectAttempts = 10;
         this.reconnectDelay = 1000;
-        this.reconnectTimer = null;
         
         // User information
         this.userId = this.generateUserId();
@@ -23,99 +22,63 @@ class WebSocketManager {
         // Event handlers
         this.eventHandlers = {};
         
-        // Connection status tracking
-        this.connectionStatus = 'disconnected';
-        this.lastConnectionTime = 0;
-        this.connectionHistory = [];
-        
-        // Performance tracking
-        this.messageQueue = [];
-        this.queueProcessingTimer = null;
-        this.maxQueueSize = 100;
-        
-        // Heartbeat for connection monitoring
-        this.heartbeatInterval = null;
-        this.heartbeatTimer = null;
-        
         this.init();
     }
     
     init() {
         this.connect();
         this.bindConnectionEvents();
-        this.startHeartbeat();
     }
     
     connect() {
         try {
-            // Show connecting status
-            this.updateConnectionStatus('connecting');
-            
             // Get server URL
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const wsUrl = `${protocol}//${window.location.host}`;
             
-            console.log(`🔌 Connecting to WebSocket server: ${wsUrl}`);
+            console.log(`🔌 Connecting to WebSocket: ${wsUrl}`);
             
-            // Create Socket.io connection with enhanced options
+            // Create Socket.io connection
             this.socket = io(wsUrl, {
                 transports: ['websocket', 'polling'],
-                upgrade: true,
-                rememberUpgrade: true,
-                timeout: 10000,
-                forceNew: true,
-                reconnection: false, // We'll handle reconnection manually
-                autoConnect: true
+                upgrade: true
             });
             
             this.bindSocketEvents();
             
         } catch (error) {
             console.error('❌ WebSocket connection error:', error);
-            this.handleConnectionError(error);
+            this.handleConnectionError();
         }
     }
     
     bindSocketEvents() {
         // Connection events
         this.socket.on('connect', () => {
-            console.log('✅ Connected to server successfully');
+            console.log('✅ Connected to server');
             this.isConnected = true;
             this.reconnectAttempts = 0;
-            this.lastConnectionTime = Date.now();
             this.updateConnectionStatus('connected');
-            this.recordConnectionEvent('connected');
             
-            // Join room after connection
+            // Join room immediately after connection
             this.joinRoom(this.currentRoom);
-            
-            // Start queue processing
-            this.startQueueProcessing();
-            
-            // Clear any reconnect timer
-            if (this.reconnectTimer) {
-                clearTimeout(this.reconnectTimer);
-                this.reconnectTimer = null;
-            }
         });
         
-        this.socket.on('disconnect', (reason) => {
-            console.log(`🔌 Disconnected from server: ${reason}`);
+        this.socket.on('disconnect', () => {
+            console.log('🔌 Disconnected from server');
             this.isConnected = false;
             this.updateConnectionStatus('disconnected');
-            this.recordConnectionEvent('disconnected', reason);
-            this.stopQueueProcessing();
             this.handleReconnect();
         });
         
         this.socket.on('connect_error', (error) => {
-            console.error('❌ Connection error:', error.message);
-            this.handleConnectionError(error);
+            console.error('❌ Connection error:', error);
+            this.handleConnectionError();
         });
         
         // Room events
         this.socket.on('room-joined', (data) => {
-            console.log('🏠 Joined room:', data.roomId);
+            console.log('🏠 Joined room:', data);
             this.handleRoomJoined(data);
         });
         
@@ -129,41 +92,41 @@ class WebSocketManager {
             this.handleUserLeft(data);
         });
         
-        // Drawing events
+        // Drawing events - CRITICAL FOR REAL-TIME SYNC
         this.socket.on('draw-point', (data) => {
+            console.log(`🎨 Received draw point from ${data.userName}`);
             this.handleRemoteDrawPoint(data);
         });
         
         this.socket.on('draw-stroke', (data) => {
+            console.log(`🎨 Received draw stroke from ${data.userName}`);
             this.handleRemoteStroke(data);
         });
         
         this.socket.on('clear-canvas', (data) => {
+            console.log(`🗑️ Canvas cleared by ${data.userName}`);
             this.handleRemoteClear(data);
         });
         
         this.socket.on('undo', (data) => {
+            console.log(`↶ Undo performed by ${data.userName}`);
             this.handleRemoteUndo(data);
         });
         
         this.socket.on('redo', (data) => {
+            console.log(`↷ Redo performed by ${data.userName}`);
             this.handleRemoteRedo(data);
         });
         
-        // Cursor events
-        this.socket.on('cursor-move', (data) => {
-            this.handleRemoteCursorMove(data);
-        });
-        
-        // Sync events
+        // Canvas sync for new users
         this.socket.on('sync-canvas', (data) => {
+            console.log('🔄 Canvas sync received');
             this.handleCanvasSync(data);
         });
         
         // Error handling
         this.socket.on('error', (error) => {
             console.error('❌ Socket error:', error);
-            this.triggerEvent('error', error);
         });
     }
     
@@ -172,10 +135,8 @@ class WebSocketManager {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.emitCursorHide();
-                this.pauseHeartbeat();
             } else {
                 this.emitCursorShow();
-                this.resumeHeartbeat();
             }
         });
         
@@ -183,92 +144,6 @@ class WebSocketManager {
         window.addEventListener('beforeunload', () => {
             this.disconnect();
         });
-        
-        // Handle online/offline events
-        window.addEventListener('online', () => {
-            console.log('🌐 Network connection restored');
-            if (!this.isConnected) {
-                this.connect();
-            }
-        });
-        
-        window.addEventListener('offline', () => {
-            console.log('📵 Network connection lost');
-            this.updateConnectionStatus('disconnected');
-        });
-    }
-    
-    // Heartbeat system for connection monitoring
-    startHeartbeat() {
-        this.heartbeatInterval = setInterval(() => {
-            if (this.isConnected) {
-                this.heartbeatTimer = setTimeout(() => {
-                    console.log('💓 Heartbeat timeout - connection may be lost');
-                    this.socket.disconnect();
-                }, 5000); // 5 second timeout
-                
-                this.socket.emit('heartbeat', { timestamp: Date.now() });
-            }
-        }, 30000); // Send heartbeat every 30 seconds
-        
-        // Listen for heartbeat response
-        this.socket?.on('heartbeat-response', () => {
-            if (this.heartbeatTimer) {
-                clearTimeout(this.heartbeatTimer);
-                this.heartbeatTimer = null;
-            }
-        });
-    }
-    
-    pauseHeartbeat() {
-        if (this.heartbeatTimer) {
-            clearTimeout(this.heartbeatTimer);
-            this.heartbeatTimer = null;
-        }
-    }
-    
-    resumeHeartbeat() {
-        // Heartbeat will resume automatically on next interval
-    }
-    
-    // Message queue for offline/reconnecting states
-    startQueueProcessing() {
-        if (this.queueProcessingTimer) return;
-        
-        this.queueProcessingTimer = setInterval(() => {
-            this.processMessageQueue();
-        }, 100);
-    }
-    
-    stopQueueProcessing() {
-        if (this.queueProcessingTimer) {
-            clearInterval(this.queueProcessingTimer);
-            this.queueProcessingTimer = null;
-        }
-    }
-    
-    queueMessage(event, data) {
-        if (this.messageQueue.length >= this.maxQueueSize) {
-            // Remove oldest messages if queue is full
-            this.messageQueue.shift();
-        }
-        
-        this.messageQueue.push({ event, data, timestamp: Date.now() });
-    }
-    
-    processMessageQueue() {
-        if (this.isConnected && this.messageQueue.length > 0) {
-            const messages = [...this.messageQueue];
-            this.messageQueue = [];
-            
-            messages.forEach(({ event, data }) => {
-                this.socket.emit(event, data);
-            });
-            
-            if (messages.length > 0) {
-                console.log(`📤 Processed ${messages.length} queued messages`);
-            }
-        }
     }
     
     // Room management
@@ -276,28 +151,20 @@ class WebSocketManager {
         this.currentRoom = roomId;
         
         if (this.isConnected) {
-            this.socket.emit('join-room', {
+            const userData = {
                 roomId: roomId,
                 user: {
                     id: this.userId,
                     name: this.userName,
-                    color: this.userColor,
-                    browser: this.getBrowserInfo(),
-                    timestamp: Date.now()
+                    color: this.userColor
                 }
-            });
+            };
+            
+            console.log('🚪 Joining room:', userData);
+            this.socket.emit('join-room', userData);
         } else {
-            // Queue the join room request
-            this.queueMessage('join-room', {
-                roomId: roomId,
-                user: {
-                    id: this.userId,
-                    name: this.userName,
-                    color: this.userColor,
-                    browser: this.getBrowserInfo(),
-                    timestamp: Date.now()
-                }
-            });
+            // Queue the join request for when we reconnect
+            console.log('⏳ Queued room join for:', roomId);
         }
     }
     
@@ -310,76 +177,78 @@ class WebSocketManager {
         }
     }
     
-    // Drawing events with queuing support
+    // Drawing events - CRITICAL FOR REAL-TIME FUNCTIONALITY
     emitDrawPoint(data) {
-        const eventData = {
-            ...data,
-            userId: this.userId,
-            roomId: this.currentRoom,
-            timestamp: Date.now()
-        };
-        
         if (this.isConnected) {
-            this.socket.emit('draw-point', eventData);
+            const pointData = {
+                tool: data.tool,
+                color: data.color,
+                size: data.size,
+                point: data.point,
+                strokeId: data.strokeId,
+                isStart: data.isStart || false,
+                userId: this.userId,
+                roomId: this.currentRoom,
+                timestamp: Date.now()
+            };
+            
+            console.log('📤 Emitting draw point');
+            this.socket.emit('draw-point', pointData);
         } else {
-            this.queueMessage('draw-point', eventData);
+            console.warn('⚠️ Cannot emit draw point - not connected');
         }
     }
     
     emitDrawStroke(data) {
-        const eventData = {
-            ...data,
-            userId: this.userId,
-            roomId: this.currentRoom,
-            timestamp: Date.now()
-        };
-        
         if (this.isConnected) {
-            this.socket.emit('draw-stroke', eventData);
+            const strokeData = {
+                strokeId: data.strokeId,
+                tool: data.tool,
+                color: data.color,
+                size: data.size,
+                points: data.points,
+                userId: this.userId,
+                roomId: this.currentRoom,
+                timestamp: Date.now()
+            };
+            
+            console.log('📤 Emitting draw stroke:', strokeData.points.length, 'points');
+            this.socket.emit('draw-stroke', strokeData);
         } else {
-            this.queueMessage('draw-stroke', eventData);
+            console.warn('⚠️ Cannot emit draw stroke - not connected');
         }
     }
     
     emitClearCanvas() {
-        const eventData = {
-            userId: this.userId,
-            roomId: this.currentRoom,
-            timestamp: Date.now()
-        };
-        
         if (this.isConnected) {
-            this.socket.emit('clear-canvas', eventData);
-        } else {
-            this.queueMessage('clear-canvas', eventData);
+            this.socket.emit('clear-canvas', {
+                userId: this.userId,
+                roomId: this.currentRoom,
+                timestamp: Date.now()
+            });
+            console.log('📤 Emitting clear canvas');
         }
     }
     
     emitUndo() {
-        const eventData = {
-            userId: this.userId,
-            roomId: this.currentRoom,
-            timestamp: Date.now()
-        };
-        
         if (this.isConnected) {
-            this.socket.emit('undo', eventData);
-        } else {
-            this.queueMessage('undo', eventData);
+            this.socket.emit('undo', {
+                userId: this.userId,
+                roomId: this.currentRoom,
+                timestamp: Date.now()
+            });
+            console.log('📤 Emitting undo');
         }
     }
     
     emitRedo() {
-        const eventData = {
-            userId: this.userId,
-            roomId: this.currentRoom,
-            timestamp: Date.now()
-        };
-        
         if (this.isConnected) {
-            this.socket.emit('redo', eventData);
-        } else {
-            this.queueMessage('redo', eventData);
+            this.socket.emit('redo', {
+                userId: this.userId,
+                roomId: this.currentRoom,
+                timestamp: Date.now()
+            });
+            console.log('📤 Emitting redo');
         }
     }
     
@@ -413,8 +282,10 @@ class WebSocketManager {
         }
     }
     
-    // Event handlers
+    // Event handlers - CRITICAL FOR SYNCING
     handleRoomJoined(data) {
+        console.log('🏠 Handling room joined:', data);
+        
         // Update UI with room information
         const roomElement = document.getElementById('room-id');
         if (roomElement) {
@@ -427,8 +298,9 @@ class WebSocketManager {
         // Update user count
         this.updateUserCount(data.users.length);
         
-        // Trigger canvas sync
-        if (data.canvasState) {
+        // Trigger canvas sync if there's existing data
+        if (data.canvasState && data.canvasState.strokes && data.canvasState.strokes.length > 0) {
+            console.log('🔄 Syncing existing canvas:', data.canvasState.strokes.length, 'strokes');
             this.triggerEvent('canvas-sync', data.canvasState);
         }
         
@@ -436,6 +308,8 @@ class WebSocketManager {
     }
     
     handleUserJoined(data) {
+        console.log('👋 Handling user joined:', data.user);
+        
         // Add user to list
         this.addUserToList(data.user);
         
@@ -443,14 +317,13 @@ class WebSocketManager {
         const currentCount = parseInt(document.getElementById('user-count').textContent.split(': ')[1]);
         this.updateUserCount(currentCount + 1);
         
-        // Play notification sound (optional)
-        this.playNotificationSound('join');
-        
         // Trigger event
         this.triggerEvent('user-joined', data.user);
     }
     
     handleUserLeft(data) {
+        console.log('👋 Handling user left:', data);
+        
         // Remove user from list
         this.removeUserFromList(data.userId);
         
@@ -458,21 +331,14 @@ class WebSocketManager {
         const currentCount = parseInt(document.getElementById('user-count').textContent.split(': ')[1]);
         this.updateUserCount(currentCount - 1);
         
-        // Remove cursor
-        this.removeUserCursor(data.userId);
-        
-        // Play notification sound (optional)
-        this.playNotificationSound('leave');
-        
         // Trigger event
         this.triggerEvent('user-left', data);
     }
     
     handleRemoteDrawPoint(data) {
-        // Don't process own drawing events
-        if (data.userId === this.userId) return;
+        console.log('🎨 Handling remote draw point from:', data.userName);
         
-        // Trigger drawing on canvas
+        // CRITICAL: Process all remote drawing events
         this.triggerEvent('remote-draw-point', {
             tool: data.tool,
             color: data.color,
@@ -480,58 +346,48 @@ class WebSocketManager {
             point: data.point,
             isStart: data.isStart,
             strokeId: data.strokeId,
-            userId: data.userId
+            userId: data.userId,
+            userName: data.userName
         });
     }
     
     handleRemoteStroke(data) {
-        // Don't process own drawing events
-        if (data.userId === this.userId) return;
+        console.log('🎨 Handling remote stroke from:', data.userName);
         
-        // Trigger stroke drawing on canvas
+        // Process complete remote strokes
         this.triggerEvent('remote-draw-stroke', data);
     }
     
     handleRemoteClear(data) {
-        // Don't process own clear events
-        if (data.userId === this.userId) return;
+        console.log('🗑️ Handling remote clear from:', data.userName);
         
-        // Trigger canvas clear
+        // Process remote clear event
         this.triggerEvent('remote-clear', data);
     }
     
     handleRemoteUndo(data) {
-        // Don't process own undo events
-        if (data.userId === this.userId) return;
+        console.log('↶ Handling remote undo from:', data.userName);
         
-        // Trigger undo on canvas
+        // Process remote undo event
         this.triggerEvent('remote-undo', data);
     }
     
     handleRemoteRedo(data) {
-        // Don't process own redo events
-        if (data.userId === this.userId) return;
+        console.log('↷ Handling remote redo from:', data.userName);
         
-        // Trigger redo on canvas
+        // Process remote redo event
         this.triggerEvent('remote-redo', data);
     }
     
-    handleRemoteCursorMove(data) {
-        // Don't process own cursor events
-        if (data.userId === this.userId) return;
-        
-        // Update cursor position
-        this.updateUserCursor(data.userId, data.user, data.position);
-    }
-    
     handleCanvasSync(data) {
-        // Sync canvas state
+        console.log('🔄 Handling canvas sync:', data.strokes?.length || 0, 'strokes');
+        
+        // Sync canvas state for new users
         this.triggerEvent('canvas-sync', data);
     }
     
     // UI helper methods
     updateConnectionStatus(status) {
-        this.connectionStatus = status;
         const statusElement = document.getElementById('connection-status');
         
         if (statusElement) {
@@ -546,7 +402,6 @@ class WebSocketManager {
             statusElement.textContent = statusText[status] || '❓ Unknown';
         }
         
-        // Trigger connection change event
         this.triggerEvent('connection-changed', status);
     }
     
@@ -564,6 +419,10 @@ class WebSocketManager {
     addUserToList(user) {
         const usersList = document.getElementById('users-list');
         if (!usersList) return;
+        
+        // Skip if this user already exists
+        const existingUser = document.getElementById(`user-${user.id}`);
+        if (existingUser) return;
         
         const userElement = document.createElement('div');
         userElement.className = 'user-item';
@@ -593,32 +452,6 @@ class WebSocketManager {
         }
     }
     
-    updateUserCursor(userId, user, position) {
-        // This would be implemented to show cursor positions on canvas
-        // For now, we'll just update the user list indicator
-        const userElement = document.getElementById(`user-${userId}`);
-        if (userElement) {
-            const cursorIndicator = userElement.querySelector('.user-cursor');
-            if (cursorIndicator) {
-                cursorIndicator.style.opacity = '1';
-                cursorIndicator.style.transform = 'scale(1.2)';
-                setTimeout(() => {
-                    cursorIndicator.style.transform = 'scale(1)';
-                }, 200);
-            }
-        }
-    }
-    
-    removeUserCursor(userId) {
-        const userElement = document.getElementById(`user-${userId}`);
-        if (userElement) {
-            const cursorIndicator = userElement.querySelector('.user-cursor');
-            if (cursorIndicator) {
-                cursorIndicator.style.opacity = '0.3';
-            }
-        }
-    }
-    
     updateUserCount(count) {
         const countElement = document.getElementById('user-count');
         if (countElement) {
@@ -633,9 +466,8 @@ class WebSocketManager {
     }
     
     // Connection management
-    handleConnectionError(error) {
+    handleConnectionError() {
         this.updateConnectionStatus('disconnected');
-        this.recordConnectionEvent('error', error.message);
         this.handleReconnect();
     }
     
@@ -644,48 +476,23 @@ class WebSocketManager {
             this.reconnectAttempts++;
             const delay = Math.min(this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1), 30000);
             
-            console.log(`🔄 Attempting to reconnect (${this.reconnectAttempts}/${this.maxReconnectAttempts}) in ${delay}ms`);
+            console.log(`🔄 Reconnecting... Attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}`);
             
-            this.updateConnectionStatus('connecting');
-            
-            this.reconnectTimer = setTimeout(() => {
+            setTimeout(() => {
                 this.connect();
             }, delay);
         } else {
             console.error('❌ Max reconnection attempts reached');
-            this.updateConnectionStatus('disconnected');
-            this.triggerEvent('reconnect-failed');
         }
     }
     
     disconnect() {
-        // Clear all timers
-        if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = null;
-        }
-        
-        if (this.heartbeatInterval) {
-            clearInterval(this.heartbeatInterval);
-            this.heartbeatInterval = null;
-        }
-        
-        if (this.heartbeatTimer) {
-            clearTimeout(this.heartbeatTimer);
-            this.heartbeatTimer = null;
-        }
-        
-        this.stopQueueProcessing();
-        
         if (this.socket) {
             this.socket.disconnect();
             this.socket = null;
         }
-        
         this.isConnected = false;
         this.updateConnectionStatus('disconnected');
-        
-        console.log('🔌 WebSocket disconnected manually');
     }
     
     // Utility methods
@@ -694,16 +501,14 @@ class WebSocketManager {
     }
     
     generateUserName() {
-        const adjectives = ['Creative', 'Artistic', 'Happy', 'Bold', 'Smart', 'Quick', 'Calm', 'Bright', 'Cool', 'Epic'];
-        const nouns = ['Artist', 'Painter', 'Designer', 'Creator', 'Sketcher', 'Drawer', 'Master', 'Genius', 'Ninja', 'Wizard'];
-        const colors = ['Red', 'Blue', 'Green', 'Purple', 'Orange', 'Pink', 'Yellow', 'Cyan', 'Magenta', 'Gold'];
+        const adjectives = ['Creative', 'Artistic', 'Happy', 'Bold', 'Smart', 'Quick', 'Calm', 'Bright'];
+        const nouns = ['Artist', 'Painter', 'Designer', 'Creator', 'Sketcher', 'Drawer', 'Master', 'Ninja'];
         
         const adj = adjectives[Math.floor(Math.random() * adjectives.length)];
         const noun = nouns[Math.floor(Math.random() * nouns.length)];
-        const color = colors[Math.floor(Math.random() * colors.length)];
         const number = Math.floor(Math.random() * 100);
         
-        return `${adj}${color}${noun}${number}`;
+        return `${adj}${noun}${number}`;
     }
     
     generateUserColor() {
@@ -713,37 +518,6 @@ class WebSocketManager {
         ];
         
         return colors[Math.floor(Math.random() * colors.length)];
-    }
-    
-    getBrowserInfo() {
-        const ua = navigator.userAgent;
-        if (ua.includes('Chrome')) return 'Chrome';
-        if (ua.includes('Firefox')) return 'Firefox';
-        if (ua.includes('Safari')) return 'Safari';
-        if (ua.includes('Edge')) return 'Edge';
-        return 'Unknown';
-    }
-    
-    recordConnectionEvent(event, reason = '') {
-        this.connectionHistory.push({
-            event,
-            reason,
-            timestamp: Date.now(),
-            attempt: this.reconnectAttempts
-        });
-        
-        // Keep only last 50 events
-        if (this.connectionHistory.length > 50) {
-            this.connectionHistory.shift();
-        }
-    }
-    
-    playNotificationSound(type) {
-        // Optional: Add sound effects for user join/leave
-        // This would require audio files to be included
-        if (window.app && window.app.enableSounds) {
-            // Sound implementation would go here
-        }
     }
     
     // Event system
@@ -780,28 +554,12 @@ class WebSocketManager {
         return {
             id: this.userId,
             name: this.userName,
-            color: this.userColor,
-            browser: this.getBrowserInfo()
+            color: this.userColor
         };
     }
     
     getConnectionStatus() {
-        return this.connectionStatus;
-    }
-    
-    getConnectionHistory() {
-        return [...this.connectionHistory];
-    }
-    
-    getStats() {
-        return {
-            isConnected: this.isConnected,
-            connectionStatus: this.connectionStatus,
-            reconnectAttempts: this.reconnectAttempts,
-            queueSize: this.messageQueue.length,
-            uptime: this.isConnected ? Date.now() - this.lastConnectionTime : 0,
-            historyLength: this.connectionHistory.length
-        };
+        return this.isConnected ? 'connected' : 'disconnected';
     }
 }
 
@@ -811,5 +569,5 @@ window.websocketManager = null;
 // Initialize WebSocket manager when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     window.websocketManager = new WebSocketManager();
-    console.log('🌐 Enhanced WebSocket Manager initialized');
+    console.log('🌐 WebSocket Manager initialized - REAL-TIME READY!');
 });

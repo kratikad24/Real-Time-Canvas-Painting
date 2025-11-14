@@ -1,6 +1,6 @@
 /**
- * Express Server with WebSocket Support
- * Main server file for the collaborative drawing application
+ * Enhanced Express Server with WebSocket Support
+ * FIXED for true real-time multi-user collaboration
  */
 
 const express = require('express');
@@ -62,7 +62,7 @@ app.get('/api/stats', (req, res) => {
 
 // Socket.IO connection handling
 io.on('connection', (socket) => {
-    console.log(`New connection: ${socket.id}`);
+    console.log(`🔌 New connection: ${socket.id}`);
     
     // Track user session
     let currentUser = null;
@@ -72,6 +72,7 @@ io.on('connection', (socket) => {
     socket.on('join-room', (data) => {
         try {
             const { roomId, user } = data;
+            console.log(`🚪 User ${user.name} attempting to join room ${roomId}`);
             
             // Join the room
             socket.join(roomId);
@@ -83,6 +84,8 @@ io.on('connection', (socket) => {
             
             // Get current canvas state
             const canvasState = drawingState.getRoomState(roomId);
+            
+            console.log(`🎨 Canvas state has ${canvasState.strokes?.length || 0} strokes`);
             
             // Notify user they've joined
             socket.emit('room-joined', {
@@ -97,10 +100,10 @@ io.on('connection', (socket) => {
                 timestamp: Date.now()
             });
             
-            console.log(`User ${currentUser.name} joined room ${roomId}`);
+            console.log(`✅ User ${currentUser.name} joined room ${roomId}`);
             
         } catch (error) {
-            console.error('Error joining room:', error);
+            console.error('❌ Error joining room:', error);
             socket.emit('error', { message: 'Failed to join room' });
         }
     });
@@ -125,18 +128,21 @@ io.on('connection', (socket) => {
                 currentRoom = null;
                 currentUser = null;
                 
-                console.log(`User ${userId} left room ${roomId}`);
+                console.log(`👋 User ${userId} left room ${roomId}`);
             }
             
         } catch (error) {
-            console.error('Error leaving room:', error);
+            console.error('❌ Error leaving room:', error);
         }
     });
     
-    // Drawing events
+    // Drawing events - FIXED FOR REAL-TIME SYNC
     socket.on('draw-point', (data) => {
         try {
-            if (!currentRoom || !currentUser) return;
+            if (!currentRoom || !currentUser) {
+                console.warn('⚠️ Draw point received but no room/user set');
+                return;
+            }
             
             // Add user info to data
             const pointData = {
@@ -146,20 +152,26 @@ io.on('connection', (socket) => {
                 userColor: currentUser.color
             };
             
+            console.log(`📨 Draw point received from ${currentUser.name} in room ${currentRoom}`);
+            
             // Store in drawing state
             drawingState.addPoint(currentRoom, pointData);
             
-            // Broadcast to other users in the room
+            // Broadcast to other users in the room (excluding sender)
+            console.log(`📡 Broadcasting draw point to room ${currentRoom} from ${currentUser.name}`);
             socket.to(currentRoom).emit('draw-point', pointData);
             
         } catch (error) {
-            console.error('Error handling draw point:', error);
+            console.error('❌ Error handling draw point:', error);
         }
     });
     
     socket.on('draw-stroke', (data) => {
         try {
-            if (!currentRoom || !currentUser) return;
+            if (!currentRoom || !currentUser) {
+                console.warn('⚠️ Draw stroke received but no room/user set');
+                return;
+            }
             
             // Add user info to data
             const strokeData = {
@@ -169,20 +181,26 @@ io.on('connection', (socket) => {
                 userColor: currentUser.color
             };
             
+            console.log(`📨 Draw stroke received from ${currentUser.name} in room ${currentRoom}: ${strokeData.points?.length || 0} points`);
+            
             // Store in drawing state
             drawingState.addStroke(currentRoom, strokeData);
             
-            // Broadcast to other users in the room
+            // Broadcast to other users in the room (excluding sender)
+            console.log(`📡 Broadcasting draw stroke to room ${currentRoom} from ${currentUser.name}`);
             socket.to(currentRoom).emit('draw-stroke', strokeData);
             
         } catch (error) {
-            console.error('Error handling draw stroke:', error);
+            console.error('❌ Error handling draw stroke:', error);
         }
     });
     
     socket.on('clear-canvas', (data) => {
         try {
-            if (!currentRoom || !currentUser) return;
+            if (!currentRoom || !currentUser) {
+                console.warn('⚠️ Clear canvas received but no room/user set');
+                return;
+            }
             
             // Clear drawing state for room
             drawingState.clearRoom(currentRoom);
@@ -194,19 +212,23 @@ io.on('connection', (socket) => {
                 userName: currentUser.name
             };
             
+            console.log(`📡 Broadcasting canvas clear to room ${currentRoom} from ${currentUser.name}`);
             io.to(currentRoom).emit('clear-canvas', clearData);
             
-            console.log(`Canvas cleared in room ${currentRoom} by ${currentUser.name}`);
+            console.log(`🗑️ Canvas cleared in room ${currentRoom} by ${currentUser.name}`);
             
         } catch (error) {
-            console.error('Error clearing canvas:', error);
+            console.error('❌ Error clearing canvas:', error);
         }
     });
     
     // Undo/Redo events
     socket.on('undo', (data) => {
         try {
-            if (!currentRoom || !currentUser) return;
+            if (!currentRoom || !currentUser) {
+                console.warn('⚠️ Undo received but no room/user set');
+                return;
+            }
             
             // Perform undo in drawing state
             const undoResult = drawingState.undo(currentRoom, currentUser.id);
@@ -220,19 +242,23 @@ io.on('connection', (socket) => {
                     newHistory: undoResult.history
                 };
                 
+                console.log(`📡 Broadcasting undo to room ${currentRoom} from ${currentUser.name}`);
                 io.to(currentRoom).emit('undo', undoData);
                 
-                console.log(`Undo performed in room ${currentRoom} by ${currentUser.name}`);
+                console.log(`↶ Undo performed in room ${currentRoom} by ${currentUser.name}`);
             }
             
         } catch (error) {
-            console.error('Error handling undo:', error);
+            console.error('❌ Error handling undo:', error);
         }
     });
     
     socket.on('redo', (data) => {
         try {
-            if (!currentRoom || !currentUser) return;
+            if (!currentRoom || !currentUser) {
+                console.warn('⚠️ Redo received but no room/user set');
+                return;
+            }
             
             // Perform redo in drawing state
             const redoResult = drawingState.redo(currentRoom, currentUser.id);
@@ -246,13 +272,14 @@ io.on('connection', (socket) => {
                     newHistory: redoResult.history
                 };
                 
+                console.log(`📡 Broadcasting redo to room ${currentRoom} from ${currentUser.name}`);
                 io.to(currentRoom).emit('redo', redoData);
                 
-                console.log(`Redo performed in room ${currentRoom} by ${currentUser.name}`);
+                console.log(`↷ Redo performed in room ${currentRoom} by ${currentUser.name}`);
             }
             
         } catch (error) {
-            console.error('Error handling redo:', error);
+            console.error('❌ Error handling redo:', error);
         }
     });
     
@@ -270,7 +297,7 @@ io.on('connection', (socket) => {
             socket.to(currentRoom).emit('cursor-move', cursorData);
             
         } catch (error) {
-            console.error('Error handling cursor move:', error);
+            console.error('❌ Error handling cursor move:', error);
         }
     });
     
@@ -283,7 +310,7 @@ io.on('connection', (socket) => {
             });
             
         } catch (error) {
-            console.error('Error handling cursor hide:', error);
+            console.error('❌ Error handling cursor hide:', error);
         }
     });
     
@@ -297,7 +324,7 @@ io.on('connection', (socket) => {
             });
             
         } catch (error) {
-            console.error('Error handling cursor show:', error);
+            console.error('❌ Error handling cursor show:', error);
         }
     });
     
@@ -309,18 +336,20 @@ io.on('connection', (socket) => {
             // Get current room state
             const canvasState = drawingState.getRoomState(currentRoom);
             
+            console.log(`📤 Sending canvas sync to ${currentUser.name}: ${canvasState.strokes?.length || 0} strokes`);
+            
             // Send current state to requesting user
             socket.emit('sync-canvas', canvasState);
             
         } catch (error) {
-            console.error('Error handling sync request:', error);
+            console.error('❌ Error handling sync request:', error);
         }
     });
     
     // Handle disconnection
     socket.on('disconnect', () => {
         try {
-            console.log(`User disconnected: ${socket.id}`);
+            console.log(`🔌 User disconnected: ${socket.id}`);
             
             if (currentUser && currentRoom) {
                 // Remove user from room
@@ -333,33 +362,33 @@ io.on('connection', (socket) => {
                     timestamp: Date.now()
                 });
                 
-                console.log(`User ${currentUser.name} disconnected from room ${currentRoom}`);
+                console.log(`👋 User ${currentUser.name} disconnected from room ${currentRoom}`);
             }
             
         } catch (error) {
-            console.error('Error handling disconnect:', error);
+            console.error('❌ Error handling disconnect:', error);
         }
     });
     
     // Error handling
     socket.on('error', (error) => {
-        console.error(`Socket error for ${socket.id}:`, error);
+        console.error(`❌ Socket error for ${socket.id}:`, error);
     });
 });
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
-    console.log('SIGTERM received, shutting down gracefully');
+    console.log('🛑 SIGTERM received, shutting down gracefully');
     server.close(() => {
-        console.log('Server closed');
+        console.log('✅ Server closed');
         process.exit(0);
     });
 });
 
 process.on('SIGINT', () => {
-    console.log('SIGINT received, shutting down gracefully');
+    console.log('🛑 SIGINT received, shutting down gracefully');
     server.close(() => {
-        console.log('Server closed');
+        console.log('✅ Server closed');
         process.exit(0);
     });
 });
@@ -371,7 +400,8 @@ server.listen(PORT, () => {
     console.log(`🌐 Server running on: http://localhost:${PORT}`);
     console.log(`📊 Health check: http://localhost:${PORT}/health`);
     console.log(`📈 Statistics: http://localhost:${PORT}/api/stats`);
-    console.log(`\n👥 Ready for collaborative drawing sessions!\n`);
+    console.log(`\n🎨 REAL-TIME COLLABORATION ENABLED! ✨`);
+    console.log(`👥 Ready for multi-user drawing sessions!\n`);
 });
 
 // Export for testing

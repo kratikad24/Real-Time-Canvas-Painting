@@ -114,13 +114,36 @@ class CollaborativeCanvasApp {
         this.websocket.on('user-left', (data) => this.onUserLeft(data));
         this.websocket.on('connection-changed', (status) => this.onConnectionChanged(status));
         
-        // Canvas events
-        this.websocket.on('remote-draw-point', (data) => this.handleRemoteDrawPoint(data));
-        this.websocket.on('remote-draw-stroke', (data) => this.handleRemoteStroke(data));
-        this.websocket.on('remote-clear', (data) => this.handleRemoteClear(data));
-        this.websocket.on('remote-undo', (data) => this.handleRemoteUndo(data));
-        this.websocket.on('remote-redo', (data) => this.handleRemoteRedo(data));
-        this.websocket.on('canvas-sync', (data) => this.handleCanvasSync(data));
+        // Canvas events - CRITICAL FOR REAL-TIME FUNCTIONALITY
+        this.websocket.on('remote-draw-point', (data) => {
+            console.log('🎨 Main: Received remote draw point');
+            this.handleRemoteDrawPoint(data);
+        });
+        
+        this.websocket.on('remote-draw-stroke', (data) => {
+            console.log('🎨 Main: Received remote draw stroke');
+            this.handleRemoteStroke(data);
+        });
+        
+        this.websocket.on('remote-clear', (data) => {
+            console.log('🗑️ Main: Received remote clear');
+            this.handleRemoteClear(data);
+        });
+        
+        this.websocket.on('remote-undo', (data) => {
+            console.log('↶ Main: Received remote undo');
+            this.handleRemoteUndo(data);
+        });
+        
+        this.websocket.on('remote-redo', (data) => {
+            console.log('↷ Main: Received remote redo');
+            this.handleRemoteRedo(data);
+        });
+        
+        this.websocket.on('canvas-sync', (data) => {
+            console.log('🔄 Main: Received canvas sync');
+            this.handleCanvasSync(data);
+        });
     }
     
     setupUI() {

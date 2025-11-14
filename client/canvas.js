@@ -200,8 +200,8 @@ class DrawingCanvas {
         this.updateFPS();
         this.frameCount++;
         
-        // Emit drawing event for real-time sync (throttled)
-        if (window.websocketManager && this.frameCount % 2 === 0) {
+        // Emit drawing event for real-time sync - EVERY POINT for true real-time
+        if (window.websocketManager) {
             window.websocketManager.emitDrawPoint({
                 tool: this.currentTool,
                 color: this.currentColor,
@@ -220,6 +220,8 @@ class DrawingCanvas {
         
         // Finalize the stroke
         if (this.currentStroke.length > 0) {
+            console.log('🎨 Stroke completed:', this.currentStroke.length, 'points');
+            
             // Emit the complete stroke
             if (window.websocketManager) {
                 window.websocketManager.emitDrawStroke({
@@ -230,6 +232,7 @@ class DrawingCanvas {
                     points: [...this.currentStroke],
                     timestamp: Date.now()
                 });
+                console.log('📤 Stroke emitted to WebSocket');
             }
             
             // Save the completed stroke to history
@@ -447,8 +450,17 @@ class DrawingCanvas {
         this.ctx.restore();
     }
     
-    // Remote drawing methods
+    // Remote drawing methods - CRITICAL FOR REAL-TIME SYNC
     drawRemoteStroke(strokeData) {
+        console.log('🎨 Drawing remote stroke:', strokeData.userName, strokeData.points.length, 'points');
+        
+        // Don't draw our own strokes (avoid duplication)
+        if (strokeData.userId === this.getUserId()) {
+            console.log('⏭️ Skipping own stroke');
+            return;
+        }
+        
+        // Draw the stroke
         this.drawStroke(strokeData);
         
         // Save to history if not already present
@@ -459,8 +471,27 @@ class DrawingCanvas {
     }
     
     drawRemotePoint(pointData) {
-        // Apply drawing style
-        this.applyDrawingStyle();
+        console.log('🎨 Drawing remote point from:', pointData.userName);
+        
+        // Don't draw our own points (avoid duplication)
+        if (pointData.userId === this.getUserId()) {
+            console.log('⏭️ Skipping own point');
+            return;
+        }
+        
+        // Apply drawing style from the remote user
+        this.ctx.save();
+        
+        if (pointData.tool === 'eraser') {
+            this.ctx.globalCompositeOperation = 'destination-out';
+        } else {
+            this.ctx.globalCompositeOperation = 'source-over';
+            this.ctx.strokeStyle = pointData.color;
+        }
+        
+        this.ctx.lineWidth = pointData.size;
+        this.ctx.lineCap = 'round';
+        this.ctx.lineJoin = 'round';
         
         // Draw the point
         if (pointData.isStart) {
@@ -470,6 +501,8 @@ class DrawingCanvas {
             this.ctx.lineTo(pointData.point.x, pointData.point.y);
             this.ctx.stroke();
         }
+        
+        this.ctx.restore();
     }
     
     generateStrokeId() {
@@ -627,6 +660,11 @@ class DrawingCanvas {
                 }
             });
         }
+    }
+    
+    // Get current user ID
+    getUserId() {
+        return window.websocketManager ? window.websocketManager.getUserInfo().id : null;
     }
     
     // Cleanup
