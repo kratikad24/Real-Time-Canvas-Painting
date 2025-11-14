@@ -1,0 +1,28 @@
+{
+  "name": "collaborative-canvas",
+  "version": "1.0.0",
+  "description": "Multi-user real-time drawing application with WebSocket synchronization",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "nodemon server/server.js",
+    "build": "echo 'No build step needed for vanilla JS'",
+    "test": "echo 'Tests not implemented yet'",
+    "postinstall": "echo 'Dependencies installed successfully!'"
+  },
+  "keywords": ["canvas", "websocket", "drawing", "real-time", "collaborative"],
+  "author": "Developer",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "socket.io": "^4.7.2",
+    "cors": "^2.8.5",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}
