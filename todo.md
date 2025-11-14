@@ -40,10 +40,10 @@
 - [x] Test multi-user functionality
 
 ## Real-time Synchronization Fixes
-- [ ] Fix WebSocket event transmission between users
-- [ ] Ensure canvas state syncs properly when users join
-- [ ] Fix drawing point broadcasting to all connected users
-- [ ] Implement proper room-based communication
-- [ ] Test multi-user real-time drawing functionality
-- [ ] Fix cursor tracking and user presence display
-- [ ] Ensure undo/redo operations sync across all users
+- [x] Fix WebSocket event transmission between users
+- [x] Ensure canvas state syncs properly when users join
+- [x] Fix drawing point broadcasting to all connected users
+- [x] Implement proper room-based communication
+- [x] Test multi-user real-time drawing functionality
+- [x] Fix cursor tracking and user presence display
+- [x] Ensure undo/redo operations sync across all users
